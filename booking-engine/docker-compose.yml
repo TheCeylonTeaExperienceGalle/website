@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: tcte-booking-local-pg
+    restart: unless-stopped
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: tcte
+      POSTGRES_PASSWORD: tcte_local_dev
+      POSTGRES_DB: tcte_booking
+    volumes:
+      - booking_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tcte -d tcte_booking"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  booking_pg_data:

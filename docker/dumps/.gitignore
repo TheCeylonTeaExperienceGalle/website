@@ -1,0 +1,2 @@
+# Keep folder; dump files are gitignored at repo root.
+!.gitkeep
