@@ -42,6 +42,19 @@ export default function SessionTypeForm({
   const isEditMode = useMemo(() => Boolean(initialData?.id), [initialData]);
   const DialogIcon = isEditMode ? Pencil : Plus;
 
+  async function fetchSessions() {
+    try {
+      const response = await fetchWithAuth("/api/sessions");
+      const data = await response.json();
+      if (response.ok) {
+        setSessions(data.sessions);
+      }
+    } catch (err) {
+      console.error("Failed to fetch sessions:", err);
+      setError("Failed to load sessions.");
+    }
+  }
+
   useEffect(() => {
     fetchSessions();
   }, []);
@@ -72,19 +85,6 @@ export default function SessionTypeForm({
       setFormData({ ...DEFAULT_FORM_STATE });
     }
   }, [open, isEditMode, initialData]);
-
-  async function fetchSessions() {
-    try {
-      const response = await fetchWithAuth("/api/sessions");
-      const data = await response.json();
-      if (response.ok) {
-        setSessions(data.sessions);
-      }
-    } catch (err) {
-      console.error("Failed to fetch sessions:", err);
-      setError("Failed to load sessions.");
-    }
-  }
 
   function handleChange(event) {
     const { name, value } = event.target;

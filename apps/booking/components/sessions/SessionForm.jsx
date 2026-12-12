@@ -66,6 +66,19 @@ export default function SessionForm({
   const isEditMode = useMemo(() => Boolean(initialData?.id), [initialData]);
   const DialogIcon = isEditMode ? Pencil : Plus;
 
+  async function fetchPrograms() {
+    try {
+      const response = await fetchWithAuth("/api/programs?isActive=true");
+      const data = await response.json();
+      if (response.ok) {
+        setPrograms(data.programs);
+      }
+    } catch (err) {
+      console.error("Failed to fetch programs:", err);
+      setError("Failed to load programs.");
+    }
+  }
+
   useEffect(() => {
     fetchPrograms();
   }, []);
@@ -107,19 +120,6 @@ export default function SessionForm({
       setTimeWarning("");
     }
   }, [formData.startTime, formData.endTime]);
-
-  async function fetchPrograms() {
-    try {
-      const response = await fetchWithAuth("/api/programs?isActive=true");
-      const data = await response.json();
-      if (response.ok) {
-        setPrograms(data.programs);
-      }
-    } catch (err) {
-      console.error("Failed to fetch programs:", err);
-      setError("Failed to load programs.");
-    }
-  }
 
   function handleProgramChange(value) {
     // Auto-fill times based on selected program

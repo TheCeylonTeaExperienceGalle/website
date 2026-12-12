@@ -170,6 +170,18 @@ export default function ProgramForm({
   const isEditMode = useMemo(() => Boolean(initialData?.id), [initialData]);
   const DialogIcon = isEditMode ? Pencil : Plus;
 
+  async function fetchLocations() {
+    try {
+      const response = await fetchWithAuth("/api/locations");
+      const data = await response.json();
+      if (response.ok) {
+        setLocations(data.locations);
+      }
+    } catch (err) {
+      console.error("Failed to fetch locations:", err);
+    }
+  }
+
   useEffect(() => {
     fetchLocations();
   }, []);
@@ -247,18 +259,6 @@ export default function ProgramForm({
       setTimeWarning("");
     }
   }, [formData.startTime, formData.endTime]);
-
-  async function fetchLocations() {
-    try {
-      const response = await fetchWithAuth("/api/locations");
-      const data = await response.json();
-      if (response.ok) {
-        setLocations(data.locations);
-      }
-    } catch (err) {
-      console.error("Failed to fetch locations:", err);
-    }
-  }
 
   function handleChange(event) {
     const { name, value } = event.target;
