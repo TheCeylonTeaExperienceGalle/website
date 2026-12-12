@@ -13,7 +13,8 @@ import { createGa4Client, fetchMonthlyReport } from './fetch-ga4.mjs'
 import { sendReportEmail } from './send-email.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
-const repoRoot = resolve(scriptDir, '../..')
+// apps/website/scripts/ga4-report → repo root (output/ + secrets/ stay at root)
+const repoRoot = resolve(scriptDir, '../../../..')
 const reportsDir = resolve(repoRoot, 'output/reports')
 
 async function main() {

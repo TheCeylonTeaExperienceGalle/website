@@ -1,0 +1,83 @@
+# Full TCTE stack for local Docker / AWS EC2.
+# Usage:
+#   cp .env.docker.example .env.docker
+#   # edit secrets in .env.docker
+#   docker compose --env-file .env.docker up -d --build
+# App: http://<host>/   Book: http://<host>/book   Staff: http://<host>/login
+
+name: tcte
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    ports:
+      # Host access for `npm run dev:booking` against compose Postgres
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tcte}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tcte_local_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-tcte_booking}
+    volumes:
+      - tcte_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-tcte} -d ${POSTGRES_DB:-tcte_booking}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - tcte
+
+  booking:
+    build:
+      context: .
+      dockerfile: apps/booking/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env.docker
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tcte}:${POSTGRES_PASSWORD:-tcte_local_dev}@postgres:5432/${POSTGRES_DB:-tcte_booking}?schema=public
+      DIRECT_URL: postgresql://${POSTGRES_USER:-tcte}:${POSTGRES_PASSWORD:-tcte_local_dev}@postgres:5432/${POSTGRES_DB:-tcte_booking}?schema=public
+      DATABASE_SSL: "false"
+      TRUST_PROXY: "true"
+    networks:
+      - tcte
+
+  website:
+    build:
+      context: .
+      dockerfile: infra/docker/website/Dockerfile
+      args:
+        VITE_BOOKING_URL: ${VITE_BOOKING_URL:-/book}
+    restart: unless-stopped
+    networks:
+      - tcte
+
+  gateway:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - website
+      - booking
+    ports:
+      - "${HOST_PORT:-80}:80"
+    volumes:
+      - ./infra/docker/gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - tcte
+
+volumes:
+  tcte_pg_data:
+
+networks:
+  tcte:

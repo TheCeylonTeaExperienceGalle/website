@@ -16,18 +16,21 @@ source-assets/
 .env.*
 !.env.example
 !**/.env.example
+!.env.docker.example
+.env.docker
 secrets/
 output/reports/
 
-# Booking engine local artifacts
-booking-engine/node_modules/
-booking-engine/.next/
-booking-engine/.next-staging/
-booking-engine/generated/
-booking-engine/.vercel/
-docker/dumps/**
-!docker/dumps/.gitkeep
-!docker/dumps/.gitignore
+# App local artifacts
+apps/*/node_modules/
+apps/website/dist/
+apps/booking/.next/
+apps/booking/.next-staging/
+apps/booking/generated/
+apps/booking/.vercel/
+infra/dumps/**
+!infra/dumps/.gitkeep
+!infra/dumps/.gitignore
 *.dump
 *.bak
 

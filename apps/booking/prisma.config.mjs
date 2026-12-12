@@ -1,8 +1,15 @@
-import { config } from "dotenv";
+import { createRequire } from "node:module";
 import { defineConfig, env } from "prisma/config";
 
-config({ path: ".env" });
-config({ path: ".env.local" });
+// Optional locally; Docker/runtime usually injects env vars directly.
+try {
+  const require = createRequire(import.meta.url);
+  const { config } = require("dotenv");
+  config({ path: ".env" });
+  config({ path: ".env.local" });
+} catch {
+  // dotenv not installed in some production images
+}
 
 // Migrations and seed use the direct connection. Runtime keeps DATABASE_URL.
 const datasourceUrl = process.env.DIRECT_URL

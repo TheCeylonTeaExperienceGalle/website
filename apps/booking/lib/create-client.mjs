@@ -5,11 +5,20 @@ import { PrismaClient } from "../generated/prisma/client.ts";
 const { Pool } = pg;
 
 function isLocalHost(hostname) {
-  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+  return (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "::1" ||
+    // Docker Compose service names (no TLS on the internal network)
+    hostname === "postgres" ||
+    hostname.endsWith(".local")
+  );
 }
 
 function poolConfig(connectionString) {
   const url = new URL(connectionString);
+  const forceSsl = process.env.DATABASE_SSL === "true";
+  const disableSsl = process.env.DATABASE_SSL === "false";
   const local = isLocalHost(url.hostname);
   const transactionPooler =
     url.port === "6543" || url.searchParams.get("pgbouncer") === "true";
@@ -35,7 +44,7 @@ function poolConfig(connectionString) {
     max: 1,
   };
 
-  if (!local) {
+  if (forceSsl || (!local && !disableSsl)) {
     config.ssl = { rejectUnauthorized: false };
   }
 

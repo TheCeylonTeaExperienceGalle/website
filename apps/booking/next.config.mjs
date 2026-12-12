@@ -2,12 +2,15 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
+const monorepoRoot = path.join(projectRoot, "../..");
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
+  // npm workspaces hoist next/ to the repo root lockfile.
+  outputFileTracingRoot: monorepoRoot,
   turbopack: {
-    root: projectRoot,
+    root: monorepoRoot,
   },
 
   reactCompiler: false, // re-enable only after measuring build time
