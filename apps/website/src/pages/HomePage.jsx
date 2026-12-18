@@ -3,6 +3,7 @@ import Nav from '../components/Nav'
 import Footer from '../components/Footer'
 import WhatsAppFloatingButton from '../components/WhatsAppFloatingButton';
 import { WhatsAppInquiryModal } from '../components/WhatsAppModal';
+import { bookingUrl } from '../lib/bookingUrl';
 import DeferredVideo from '../components/DeferredVideo';
 
 const testimonials = [
@@ -127,6 +128,8 @@ export default function HomePage({ navigate }) {
           line-height: 1.65;
         }
         .homepage-hero__cta {
+          display: inline-block;
+          text-decoration: none;
           border: 2px solid #B8960C;
           border-radius: 0.125rem;
           padding: 1rem 2rem;
@@ -219,13 +222,12 @@ export default function HomePage({ navigate }) {
             The Ceylon Tea Experience is an immersive, hands-on tea discovery attraction designed for international visitors who want to experience Ceylon Tea beyond plantations and factories. Guests don't just drink tea — they pluck, make, blend, taste, and understand it.
           </p>
 
-          <button
-            type="button"
-            onClick={() => setWaModalOpen(true)}
+          <a
+            href={bookingUrl}
             className="homepage-hero__cta font-sans"
           >
             Book Your Experience
-          </button>
+          </a>
         </div>
       </section>
 
@@ -547,12 +549,12 @@ export default function HomePage({ navigate }) {
             Your journey into Sri Lanka's most iconic heritage begins here.
           </p>
           <div className="flex flex-wrap justify-center gap-4 mb-10">
-            <button
-              onClick={() => setWaModalOpen(true)}
-              className="bg-[#D3AE24] text-[#1A3D1A] px-10 py-4 text-sm font-sans font-bold uppercase tracking-wider hover:bg-[#E0BE39] transition rounded-sm shadow-lg"
+            <a
+              href={bookingUrl}
+              className="bg-[#D3AE24] text-[#1A3D1A] px-10 py-4 text-sm font-sans font-bold uppercase tracking-wider hover:bg-[#E0BE39] transition rounded-sm shadow-lg inline-block"
             >
               Book Your Experience
-            </button>
+            </a>
             <button onClick={() => navigate('contact')} className="border-2 border-white text-white px-10 py-4 text-sm font-sans font-bold uppercase tracking-wider hover:bg-white/10 transition rounded-sm">
               Contact Us
             </button>

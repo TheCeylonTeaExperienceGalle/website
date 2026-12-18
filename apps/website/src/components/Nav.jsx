@@ -1,11 +1,5 @@
 import { useEffect, useState } from 'react'
-
-const PRODUCTION_BOOKING_URL = 'https://tcte-booking-engine.vercel.app/book'
-
-const configuredBookingUrl = import.meta.env.VITE_BOOKING_URL
-const bookingUrl =
-  (typeof configuredBookingUrl === 'string' ? configuredBookingUrl.trim() : '') ||
-  PRODUCTION_BOOKING_URL
+import { bookingUrl } from '../lib/bookingUrl'
 
 export default function Nav({ navigate, currentPage }) {
   const [menuOpen, setMenuOpen] = useState(false)
