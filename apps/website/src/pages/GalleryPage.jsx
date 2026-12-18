@@ -477,7 +477,7 @@ export default function GalleryPage({ navigate }) {
         <div className="relative w-full h-[400px] md:h-[600px] rounded-2xl overflow-hidden shadow-2xl group cursor-pointer border border-[#e8e4d9]">
           {/* Video Placeholder Image updated */}
           <DeferredVideo
-            src="https://ceylon-tea-experience-media.s3.us-east-1.amazonaws.com/ceylon-tea-experience-videos.MP4"
+            src="/videos/tea-experience.mp4"
             poster="https://ceylon-tea-experience-media.s3.us-east-1.amazonaws.com/images/25.jpeg"
             loadWhenVisible
             className="w-full h-full object-cover transition-transform duration-700"

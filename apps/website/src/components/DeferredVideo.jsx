@@ -10,6 +10,7 @@ export default function DeferredVideo({
   const containerRef = useRef(null)
   const videoRef = useRef(null)
   const [canLoad, setCanLoad] = useState(false)
+  const [isPlaying, setIsPlaying] = useState(false)
 
   useEffect(() => {
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -37,23 +38,29 @@ export default function DeferredVideo({
       return () => observer.disconnect()
     }
 
-    const activate = () => {
-      setCanLoad(true)
-      window.clearTimeout(timerId)
-      window.removeEventListener('pointerdown', activate)
-      window.removeEventListener('keydown', activate)
-      window.removeEventListener('scroll', activate)
+    // Above-the-fold video: wait until the page has finished loading, then start when idle,
+    // so it never competes with the HTML, CSS, fonts and poster on first paint.
+    let idleId
+    let timerId
+    const activate = () => setCanLoad(true)
+    const scheduleActivate = () => {
+      if ('requestIdleCallback' in window) {
+        idleId = window.requestIdleCallback(activate, { timeout: 2500 })
+      } else {
+        timerId = window.setTimeout(activate, 1000)
+      }
     }
-    window.addEventListener('pointerdown', activate, { once: true })
-    window.addEventListener('keydown', activate, { once: true })
-    window.addEventListener('scroll', activate, { once: true, passive: true })
-    const timerId = window.setTimeout(activate, 12000)
+
+    if (document.readyState === 'complete') {
+      scheduleActivate()
+    } else {
+      window.addEventListener('load', scheduleActivate, { once: true })
+    }
 
     return () => {
+      window.removeEventListener('load', scheduleActivate)
+      if (idleId && 'cancelIdleCallback' in window) window.cancelIdleCallback(idleId)
       window.clearTimeout(timerId)
-      window.removeEventListener('pointerdown', activate)
-      window.removeEventListener('keydown', activate)
-      window.removeEventListener('scroll', activate)
     }
   }, [loadWhenVisible])
 
@@ -75,8 +82,24 @@ export default function DeferredVideo({
     return () => observer.disconnect()
   }, [canLoad])
 
+  const posterSrc = loadWhenVisible && !canLoad ? undefined : poster
+  // While the video buffers, the poster behind it stays visible; the video then fades in over it.
+  const hideUntilPlaying = canLoad && !isPlaying
+
   return (
-    <div ref={containerRef} className="h-full w-full">
+    <div
+      ref={containerRef}
+      className="h-full w-full"
+      style={
+        posterSrc
+          ? {
+              backgroundImage: `url("${posterSrc}")`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+            }
+          : undefined
+      }
+    >
       <video
         ref={videoRef}
         autoPlay={canLoad}
@@ -84,8 +107,10 @@ export default function DeferredVideo({
         muted
         playsInline
         preload="none"
-        poster={loadWhenVisible && !canLoad ? undefined : poster}
+        poster={posterSrc}
+        onPlaying={() => setIsPlaying(true)}
         className={className}
+        style={{ opacity: hideUntilPlaying ? 0 : 1, transition: 'opacity 600ms ease' }}
         aria-label={ariaLabel}
       >
         {canLoad && <source src={src} type="video/mp4" />}

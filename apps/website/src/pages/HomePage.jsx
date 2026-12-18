@@ -188,7 +188,6 @@ export default function HomePage({ navigate }) {
           background-image: url('https://ceylon-tea-experience-media.s3.us-east-1.amazonaws.com/my_images/my+02.avif');
           background-size: cover;
           background-position: center;
-          background-attachment: fixed;
         }
       `}</style>
 
@@ -200,7 +199,7 @@ export default function HomePage({ navigate }) {
         {/* Background video */}
         <div className="homepage-hero__media" aria-hidden="true">
           <DeferredVideo
-            src="https://ceylon-tea-experience-media.s3.us-east-1.amazonaws.com/GalleHome.mp4"
+            src="/videos/galle-hero.mp4"
             poster="https://ceylon-tea-experience-media.s3.us-east-1.amazonaws.com/images/17.webp"
             className="hero-bg-video"
             ariaLabel="Ceylon Tea experience in Galle"
@@ -387,7 +386,7 @@ export default function HomePage({ navigate }) {
             {/* Aspect ratio changed to 4/5 to make it wider/longer, gap reduced in parent flex container */}
             <div className="relative aspect-[4/5] w-full rounded-2xl overflow-hidden shadow-2xl border-2 border-white group">
               <DeferredVideo
-                src="https://ceylon-tea-experience-media.s3.us-east-1.amazonaws.com/ceylon-tea-experience-videos.MP4"
+                src="/videos/tea-experience.mp4"
                 poster="https://ceylon-tea-experience-media.s3.us-east-1.amazonaws.com/images/25.jpeg"
                 loadWhenVisible
                 className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"

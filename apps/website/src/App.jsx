@@ -5,10 +5,15 @@ import PageMetadata from './components/PageMetadata'
 import { getBlogPostByPath, isBlogArticlePath } from './data/blogPosts'
 import './App.css'
 
-const AboutPage = lazy(() => import('./pages/AboutPage'))
-const ServicesPage = lazy(() => import('./pages/ServicesPage'))
-const GalleryPage = lazy(() => import('./pages/GalleryPage'))
-const ContactPage = lazy(() => import('./pages/ContactPage'))
+const loadAboutPage = () => import('./pages/AboutPage')
+const loadServicesPage = () => import('./pages/ServicesPage')
+const loadGalleryPage = () => import('./pages/GalleryPage')
+const loadContactPage = () => import('./pages/ContactPage')
+
+const AboutPage = lazy(loadAboutPage)
+const ServicesPage = lazy(loadServicesPage)
+const GalleryPage = lazy(loadGalleryPage)
+const ContactPage = lazy(loadContactPage)
 const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'))
 const RefundPolicy = lazy(() => import('./pages/RefundPolicy'))
 const TermsConditions = lazy(() => import('./pages/TermsConditions'))
@@ -100,6 +105,28 @@ export default function App() {
     }
   }, []);
 
+  // Warm the main nav pages once the current page is idle so navigating doesn't wait on a chunk.
+  useEffect(() => {
+    const prefetch = () => {
+      ;[loadAboutPage, loadServicesPage, loadGalleryPage, loadContactPage].forEach((load) => {
+        load().catch(() => {})
+      })
+    }
+    const onLoad = () => {
+      if ('requestIdleCallback' in window) {
+        window.requestIdleCallback(prefetch, { timeout: 4000 })
+      } else {
+        window.setTimeout(prefetch, 1500)
+      }
+    }
+    if (document.readyState === 'complete') {
+      onLoad()
+      return undefined
+    }
+    window.addEventListener('load', onLoad, { once: true })
+    return () => window.removeEventListener('load', onLoad)
+  }, [])
+
   useEffect(() => {
     const handleHashChange = () => {
       setCurrentPage(getPageFromHash())
@@ -158,7 +185,9 @@ export default function App() {
     <>
       <PageMetadata page={currentPage} />
       <Suspense fallback={<Loading />}>
-        <CurrentPage navigate={navigate} />
+        <div key={currentPage} className="page-fade-in">
+          <CurrentPage navigate={navigate} />
+        </div>
       </Suspense>
     </>
   )
