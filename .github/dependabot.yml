@@ -1,0 +1,34 @@
+version: 2
+updates:
+  # One workspace lockfile: includes booking, website, and build/test dependencies.
+  - package-ecosystem: npm
+    directory: /
+    cooldown:
+      default-days: 7
+    schedule:
+      interval: daily
+    open-pull-requests-limit: 10
+    groups:
+      compatible-updates:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    cooldown:
+      default-days: 7
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directories:
+      - /apps/booking
+      - /infra/docker/website
+      - /infra/docker/postgres
+    cooldown:
+      default-days: 7
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker-compose
+    directory: /
+    cooldown:
+      default-days: 7
+    schedule:
+      interval: weekly

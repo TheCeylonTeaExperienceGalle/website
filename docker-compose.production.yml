@@ -1,0 +1,58 @@
+# Images are built, scanned and smoke tested in Actions, then promoted unchanged.
+name: tcte
+services:
+  postgres:
+    image: tcte-postgres:${REVISION:?required}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      POSTGRES_DB: ${POSTGRES_DB:?required}
+    volumes:
+      - tcte_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  booking:
+    image: tcte-booking:${REVISION:?required}
+    restart: unless-stopped
+    env_file:
+      - ${TCTE_ENV_FILE:-/opt/tcte/.env.production}
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+      DIRECT_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+      DATABASE_SSL: 'false'
+      TRUST_PROXY: 'true'
+      ALLOW_SEED: 'false'
+    depends_on:
+      postgres:
+        condition: service_healthy
+  website:
+    image: tcte-website:${REVISION:?required}
+    restart: unless-stopped
+  gateway:
+    image: tcte-gateway:${REVISION:?required}
+    restart: unless-stopped
+    ports:
+      - '${GATEWAY_BIND:-127.0.0.1}:${HOST_PORT:-8080}:80'
+    volumes:
+      - ./gateway.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      booking:
+        condition: service_healthy
+      website:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1/']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+volumes:
+  tcte_pg_data:
+    # Preserve the existing stack's data volume when adopting this workflow.
+    name: ${TCTE_PG_VOLUME:-tcte_tcte_pg_data}

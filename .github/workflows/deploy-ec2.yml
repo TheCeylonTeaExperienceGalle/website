@@ -1,0 +1,75 @@
+name: Deploy EC2
+run-name: Validate and deploy ${{ github.sha }} to EC2
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ec2-production
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/security.yml
+  deploy:
+    if: github.ref == 'refs/heads/main' && needs.validate.result == 'success'
+    needs: [validate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: production
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Download exact images validated in this run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ec2-release-${{ github.sha }}
+          path: release
+      - name: Verify candidate is still current main and validation is fresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          main_sha=$(curl --fail --silent --show-error \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H 'Accept: application/vnd.github+json' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/main" | jq -er .object.sha)
+          [[ "$REVISION" == "$main_sha" && "$(cat release/revision)" == "$REVISION" ]]
+          validated_at=$(cat release/validated-at)
+          [[ "$validated_at" =~ ^[0-9]+$ ]]
+          age=$(( $(date -u +%s) - validated_at ))
+          [[ "$age" -ge 0 && "$age" -le 86400 ]]
+          (cd release && sha256sum --check --status SHA256SUMS)
+      - name: Deploy scanned images through pinned SSH host identity
+        env:
+          EC2_HOST: ${{ vars.EC2_HOST }}
+          EC2_USER: ${{ vars.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+          REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EC2_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$EC2_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          [[ -n "$EC2_SSH_KEY" && -n "$EC2_KNOWN_HOSTS" ]]
+          install -d -m 700 "$RUNNER_TEMP/ssh"
+          trap 'rm -rf "$RUNNER_TEMP/ssh"' EXIT
+          printf '%s\n' "$EC2_SSH_KEY" > "$RUNNER_TEMP/ssh/key"
+          printf '%s\n' "$EC2_KNOWN_HOSTS" > "$RUNNER_TEMP/ssh/known_hosts"
+          chmod 600 "$RUNNER_TEMP/ssh/"*
+          options=(-i "$RUNNER_TEMP/ssh/key" -o "UserKnownHostsFile=$RUNNER_TEMP/ssh/known_hosts" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15)
+          remote="/opt/tcte/releases/$REVISION-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          ssh "${options[@]}" "$EC2_USER@$EC2_HOST" bash -s -- "$remote" <<'REMOTE'
+          set -euo pipefail
+          mkdir -p -- "$1"
+          REMOTE
+          scp "${options[@]}" release/* "$EC2_USER@$EC2_HOST:$remote/"
+          ssh "${options[@]}" "$EC2_USER@$EC2_HOST" bash -s -- "$remote" <<'REMOTE'
+          set -euo pipefail
+          cd -- "$1"
+          sha256sum --check --status SHA256SUMS
+          bash deploy.sh
+          REMOTE

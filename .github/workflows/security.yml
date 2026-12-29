@@ -1,0 +1,195 @@
+name: Security
+on:
+  pull_request:
+  push:
+    branches: [main, import-booking-engine-local, 'codex/**']
+  merge_group:
+  schedule:
+    - cron: '20 2 * * *'
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - name: Audit complete workspace lockfile (runtime and development)
+        run: |
+          npm audit --audit-level=high --json > npm-audit.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: dependency-report
+          path: npm-audit.json
+          if-no-files-found: error
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install verified scanner
+        run: bash scripts/ci/install-scanner.sh gitleaks
+      - name: Verify history detection and redaction
+        run: node scripts/ci/verify-secret-scanner.mjs "$HOME/.local/bin/gitleaks"
+      - name: Scan committed history and current files (redacted)
+        run: |
+          "$HOME/.local/bin/gitleaks" git --redact --no-banner --report-format json --report-path history-secrets.json .
+          "$HOME/.local/bin/gitleaks" dir --redact --no-banner --report-format json --report-path current-secrets.json .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: secret-reports
+          path: '*-secrets.json'
+          if-no-files-found: error
+  sast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Scan JavaScript, Docker and Actions
+        run: semgrep scan --metrics=off --error --strict --config p/javascript --config p/owasp-top-ten --config p/docker --config p/github-actions --json-output=semgrep.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: sast-report
+          path: semgrep.json
+          if-no-files-found: error
+  validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: tcte_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d tcte_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      JWT_ACCESS_SECRET: ci-only-access-secret-not-for-production-000
+      JWT_REFRESH_SECRET: ci-only-refresh-secret-not-for-production-000
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/tcte_ci
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Test security report parsing and redaction
+        run: python3 scripts/ci/security-report.test.py
+      - name: Migrate isolated test database and run transaction regressions
+        env:
+          TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/tcte_ci
+        run: |
+          npm exec -w tcte -- prisma generate
+          npm exec -w tcte -- prisma migrate deploy
+          npm run test:integration
+      - run: npm run lint:website && npm run lint:booking
+      - run: npm run build:website && npm run build:booking
+      - name: Validate workflow syntax and expressions
+        run: |
+          bash scripts/ci/install-scanner.sh actionlint
+          "$HOME/.local/bin/actionlint" -color
+  containers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build and scan builder and runtime images
+        env:
+          REVISION: ${{ github.sha }}
+        run: bash scripts/ci/build-images.sh
+      - name: Smoke test complete stack against ephemeral database
+        # Exercise the stack even when the advisory scan failed. The failed scan
+        # still fails this job and the required gate; no release can be packaged.
+        if: ${{ !cancelled() }}
+        env:
+          REVISION: ${{ github.sha }}
+        run: bash scripts/ci/smoke-stack.sh
+      - name: Package exact scanned release images
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          REVISION: ${{ github.sha }}
+        run: |
+          mkdir -p release
+          docker save "tcte-booking:$REVISION" "tcte-website:$REVISION" "tcte-postgres:$REVISION" "tcte-gateway:$REVISION" | gzip > release/images.tar.gz
+          cp docker-compose.production.yml release/compose.yml
+          cp infra/docker/gateway/nginx.conf release/gateway.conf
+          cp scripts/ci/deploy-remote.sh release/deploy.sh
+          printf '%s\n' "$REVISION" > release/revision
+          date -u +%s > release/validated-at
+          (cd release && sha256sum images.tar.gz compose.yml gateway.conf deploy.sh revision validated-at > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: ec2-release-${{ github.sha }}
+          path: release/
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: container-reports
+          path: '*-trivy.json'
+          if-no-files-found: error
+  summary:
+    name: Security findings summary
+    if: always()
+    needs: [dependencies, secrets, sast, validation, containers]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: '*-report*'
+          merge-multiple: true
+          path: security-reports
+      - name: Write redacted scan findings to run summary
+        if: always()
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/ci/security-report.py --summary security-reports
+  gate:
+    name: Security gate
+    if: always()
+    needs: [dependencies, secrets, sast, validation, containers]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every validation result
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -e 'length == 5 and all(.[]; .result == "success")'
