@@ -9,11 +9,13 @@ name: tcte
 
 services:
   postgres:
-    image: postgres:17
+    build:
+      context: .
+      dockerfile: infra/docker/postgres/Dockerfile
     restart: unless-stopped
     ports:
       # Host access for `npm run dev:booking` against compose Postgres
-      - "${POSTGRES_HOST_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-tcte}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tcte_local_dev}
@@ -64,7 +66,10 @@ services:
       - tcte
 
   gateway:
-    image: nginx:1.27-alpine
+    build:
+      context: .
+      dockerfile: infra/docker/website/Dockerfile
+      target: gateway
     restart: unless-stopped
     depends_on:
       - website

@@ -9,14 +9,14 @@ const STATUS_COPY = {
   success: {
     title: "Payment confirmed",
     description:
-      "Thank you for completing your booking. A confirmation email with the full itinerary has been sent to you.",
+      "Thank you for completing your booking. Your payment has been verified by PayHere.",
     accent: "text-emerald-600",
     badge: "Settled",
   },
   pending: {
     title: "Payment pending",
     description:
-      "Your payment is still being verified by PayHere. We will email you once it is confirmed.",
+      "Your payment is still being verified by PayHere. Refresh this page shortly to check the verified status.",
     accent: "text-amber-600",
     badge: "Awaiting gateway",
   },
@@ -53,54 +53,7 @@ function resolveCopy(statusParam) {
   };
 }
 
-async function updateDevStatus(orderId, statusParam) {
-  // Only allow this in development to prevent security issues in production
-  // In production, the PayHere notify webhook should handle this securely
-  // if (process.env.NODE_ENV !== "development") return;
-
-  const normalized = String(statusParam ?? "").toLowerCase();
-  let paymentStatus = null;
-  let bookingStatus = null;
-
-  if (normalized === "success") {
-    paymentStatus = "SUCCESS";
-    bookingStatus = "CONFIRMED";
-  } else if (normalized === "cancelled") {
-    paymentStatus = "CANCELED";
-    bookingStatus = "CANCELLED";
-  } else if (normalized === "failed") {
-    paymentStatus = "FAILED";
-    bookingStatus = "CANCELLED"; // Failed payments should cancel the booking to release seats
-  }
-
-  if (!paymentStatus) return;
-
-  try {
-    const payment = await prisma.payment.findUnique({
-      where: { orderId },
-      include: { bookings: true },
-    });
-
-    if (!payment) return;
-
-    // Only update if currently PENDING to avoid overwriting final states
-    // if (payment.status === "PENDING") {
-      await prisma.payment.update({
-        where: { id: payment.id },
-        data: { status: paymentStatus },
-      });
-
-      if (payment.bookings.length > 0) {
-        await prisma.booking.update({
-          where: { id: payment.bookings[0].id },
-          data: { status: bookingStatus },
-        });
-      }
-    // }
-  } catch (error) {
-    console.error("Failed to update status in dev mode:", error);
-  }
-}
+export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Booking payment status",
@@ -114,15 +67,18 @@ export default async function BookingResultPage({ searchParams }) {
   const rawOrderId = params?.order_id || params?.orderId || "";
   const orderId = Array.isArray(rawOrderId) ? rawOrderId[0] : rawOrderId;
 
-  const copy = resolveCopy(params?.status);
+  const payment = orderId ? await prisma.payment.findUnique({
+    where: { orderId }, select: { status: true, provider: true },
+  }) : null;
+  const status = payment?.provider === "PAYHERE" ? ({
+    SUCCESS: "success", PENDING: "pending", CANCELED: "cancelled", FAILED: "failed",
+  }[payment.status]) : "unknown";
+  const copy = resolveCopy(status);
   const normalizedStatus = String(params?.status ?? "").toLowerCase();
   const shouldShowOrderReference = Boolean(
     orderId && normalizedStatus && normalizedStatus !== "cancelled"
   );
 
-  if (orderId && params?.status) {
-    await updateDevStatus(orderId, params.status);
-  }
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F9F6F0]">

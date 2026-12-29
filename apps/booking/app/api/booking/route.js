@@ -9,10 +9,10 @@ import {
 } from "@/lib/availability";
 import { isSessionPastInColombo } from "@/lib/dateUtils";
 import { requirePermission } from "@/lib/auth";
+import { resolvePaymentTerms } from "@/lib/payment-policy.mjs";
 
 const PAYMENT_TYPES = new Set(["Full", "Partial", "Later"]);
 const PAYMENT_PROVIDERS = new Set(["MANUAL", "PAYHERE"]);
-const DEFAULT_CURRENCY = "USD";
 const PAYHERE_DEFAULT_ACTION_URL =
   process.env.PAYHERE_CHECKOUT_URL ||
   (process.env.NODE_ENV === "production"
@@ -68,7 +68,6 @@ function isRetryableError(error) {
 export async function POST(request) {
   try {
     const payload = await request.json();
-    console.log("Received booking payload:", payload);
 
     // Determine authenticated caller permission for admin source vs online booking
     let isAuthorizedAdmin = false;
@@ -105,14 +104,9 @@ export async function POST(request) {
 
     const {
       paymentType,
-      amount: partialAmount,
-      paidAmount: explicitPaidAmount,
       provider: rawProvider,
       method,
-      full_payment_price,
       transactionId,
-      currency: paymentCurrency,
-      orderId: providedOrderId,
     } = payment;
 
     const normalizedProvider =
@@ -441,33 +435,16 @@ export async function POST(request) {
     const finalTotalAmount = Math.max(0, totalAmountWithProgramPrice - discountAmount);
 
     const isPartialOrInstallment = paymentType === "Partial" || paymentType === "Installment";
-    let paidAmount = finalTotalAmount;
-
-    if (explicitPaidAmount != null && !isNaN(Number(explicitPaidAmount))) {
-      paidAmount = Number(explicitPaidAmount);
-    } else if (typeof partialAmount === 'number' && isPartialOrInstallment) {
-      paidAmount = partialAmount;
+    let terms;
+    try {
+      terms = resolvePaymentTerms(payment, finalTotalAmount, isAuthorizedAdmin);
+    } catch (error) {
+      throw new HttpError(error.message);
     }
-    
-    if (isPartialOrInstallment) {
-      if (paidAmount > finalTotalAmount) paidAmount = finalTotalAmount;
-      if (paidAmount < 0) paidAmount = 0;
-    }
+    const { paidAmount, totalPrice, balance, currency } = terms;
+    const resolvedOrderId = generatePayHereOrderId(resolvedLeaderId);
 
-    if (paymentType === "Later") {
-      paidAmount = 0;
-    }
-
-    // Calculate balance: total price minus what's being paid now
-    const totalPrice = full_payment_price ?? finalTotalAmount;
-    const balance = Math.max(0, totalPrice - paidAmount);
-
-    const currency =
-      typeof paymentCurrency === "string" && paymentCurrency.trim().length > 0
-        ? paymentCurrency.trim().toUpperCase()
-        : DEFAULT_CURRENCY;
-
-    const resolvedOrderId = providedOrderId?.trim() || generatePayHereOrderId(leaderId);
+    const payHereConfig = paymentProvider === "PAYHERE" ? getPayHereConfig() : null;
 
     const paymentMethodName =
       paymentProvider === "PAYHERE"
@@ -522,7 +499,7 @@ export async function POST(request) {
               },
             });
 
-            const finalBookingStatus = isAuthorizedAdmin && requestedStatus
+            const finalBookingStatus = paymentProvider === "PAYHERE" ? "PENDING" : isAuthorizedAdmin && requestedStatus
               ? requestedStatus
               : (balance === 0 && paymentType !== "Later" ? "CONFIRMED" : "PENDING");
 
@@ -601,7 +578,6 @@ export async function POST(request) {
     let paymentRedirect = null;
 
     if (paymentProvider === "PAYHERE") {
-      const payHereConfig = getPayHereConfig();
       const amountFormatted = formatPayHereAmount(paymentRecord.amount);
       const hashedSecret = md5Upper(payHereConfig.merchantSecret);
       const hash = md5Upper(
@@ -610,9 +586,13 @@ export async function POST(request) {
 
       const itemsLabel = buildPayHereItems(selections, sessionMap);
 
-      // Append order_id to return and cancel URLs so the result page can update the DB
-      const returnUrlWithOrder = `${payHereConfig.returnUrl}&order_id=${paymentRecord.orderId}`;
-      const cancelUrlWithOrder = `${payHereConfig.cancelUrl}&order_id=${paymentRecord.orderId}`;
+      // Append order_id to return and cancel URLs so the result page can read the verified payment status
+      const returnUrl = new URL(payHereConfig.returnUrl);
+      returnUrl.searchParams.set("order_id", paymentRecord.orderId);
+      const returnUrlWithOrder = returnUrl.toString();
+      const cancelUrl = new URL(payHereConfig.cancelUrl);
+      cancelUrl.searchParams.set("order_id", paymentRecord.orderId);
+      const cancelUrlWithOrder = cancelUrl.toString();
 
       paymentRedirect = {
         actionUrl: payHereConfig.actionUrl,
@@ -652,6 +632,8 @@ export async function POST(request) {
       });
     }
 
+    const programInfo = sessions[0]?.program;
+
     // Format booked items with session name, time slots, and add-on options for email
     const bookedItems = selections.map((sel) => {
       const session = sessionMap.get(sel.sessionId);
@@ -669,8 +651,6 @@ export async function POST(request) {
       };
     });
 
-    const programInfo = sessions[0]?.program;
-
     // Trigger email notification asynchronously without blocking response
     sendBookingConfirmation({
       id: booking.id,
@@ -680,7 +660,7 @@ export async function POST(request) {
       location: programInfo?.location?.name || null,
       currency: currency || "USD",
       totalPrice: totalPrice,
-      paidAmount: paidAmount,
+      paidAmount: paymentProvider === "PAYHERE" ? 0 : paidAmount,
       balance: balance,
       paymentType: paymentType,
       paymentMethod: paymentMethodName || (paymentType === "Later" ? "Pay Later" : paymentType),
@@ -752,11 +732,11 @@ function validatePayload(payload) {
   }
 
   for (const selection of selections) {
-    if (!selection.sessionId) {
+    if (!Number.isSafeInteger(selection.sessionId) || selection.sessionId <= 0) {
       return "Each selection must include sessionId";
     }
 
-    if (!selection.seatsRequested || selection.seatsRequested <= 0) {
+    if (!Number.isSafeInteger(selection.seatsRequested) || selection.seatsRequested <= 0) {
       return "seatsRequested must be greater than 0";
     }
   }

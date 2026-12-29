@@ -14,6 +14,19 @@
     "lint:booking": "npm run lint -w tcte",
     "docker:up": "docker compose --env-file .env.docker up -d --build",
     "docker:down": "docker compose --env-file .env.docker down",
-    "docker:logs": "docker compose --env-file .env.docker logs -f"
+    "docker:logs": "docker compose --env-file .env.docker logs -f",
+    "test": "node --test --test-isolation=none apps/booking/tests/*.test.mjs scripts/ci/*.test.mjs",
+    "test:integration": "node --test --test-isolation=none apps/booking/integration/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.1"
+    },
+    "prisma": {
+      "mysql2": "3.25.0"
+    }
   }
 }

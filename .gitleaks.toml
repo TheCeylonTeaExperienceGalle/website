@@ -1,0 +1,8 @@
+title = "TCTE secret scanning"
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Exact non-secret JWT template placeholders, verified in historical env examples"
+regexTarget = "secret"
+regexes = ['''^replace_me_with_at_least_32_characters(?:_a|_b)?$''']

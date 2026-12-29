@@ -44,3 +44,6 @@ infra/dumps/**
 *.njsproj
 *.sln
 *.sw?
+
+# Python report helper bytecode
+__pycache__/

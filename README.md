@@ -75,3 +75,9 @@ The separate live booking Vercel app is unchanged and out of scope for this repo
 | `npm run build:website` / `build:booking` | Production builds |
 | `npm run docker:up` / `docker:down` | Compose stack |
 | `npm run report:monthly -w ceylon-experience` | GA4 email report |
+
+## Security and production deployment
+
+Use Node 24 (`nvm use`) and `npm ci` at the root. Run `npm test` for payment and CI gate regressions. Daily dependency audits, Dependabot, secret scanning, SAST, container scans, both app builds and stack smoke tests are configured in `.github/workflows/security.yml`.
+
+The manual **Deploy EC2** workflow promotes the exact scanned Docker images to a protected production environment. See [security and deployment setup](docs/security-and-deployment.md) for required GitHub/EC2 settings, payment changes, dependency patches, HTTPS, backups and rollback.

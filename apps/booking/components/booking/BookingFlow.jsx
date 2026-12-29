@@ -138,7 +138,7 @@ function BookingForm() {
           paymentType: formData.payment,
           full_payment_price: discountedTotal,
           amount: formData.payment === "Partial" ? Number(formData.partialAmount) : formData.payment === "Later" ? 0 : discountedTotal,
-          provider: "MANUAL", // Complete immediately without third-party redirect
+          provider: formData.payment === "Later" ? "MANUAL" : "PAYHERE",
           currency: "USD",
           method: formData.payment === "Later" ? "Pay Later" : "Direct / Manual",
           transactionId: formData.payment === "Later" ? null : null,

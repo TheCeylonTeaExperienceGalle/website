@@ -21,12 +21,18 @@ client.connect()
   sleep 2
 done
 
+prisma_cli=/app/node_modules/.bin/prisma
+if [ ! -x "$prisma_cli" ]; then
+  echo "[booking] prisma CLI is missing from the image" >&2
+  exit 1
+fi
+
 echo "[booking] applying migrations..."
-npx prisma migrate deploy
+"$prisma_cli" migrate deploy
 
 if [ "${ALLOW_SEED:-false}" = "true" ]; then
   echo "[booking] seeding database (ALLOW_SEED=true)..."
-  npx prisma db seed
+  "$prisma_cli" db seed
 fi
 
 echo "[booking] starting server on ${HOSTNAME:-0.0.0.0}:${PORT:-3000}"

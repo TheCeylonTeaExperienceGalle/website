@@ -1,22 +1,23 @@
 # Build context: repo root (see docker-compose.yml)
-FROM node:24-bookworm-slim AS deps
-WORKDIR /app
+# Alpine avoids Debian 12 advisories that currently have no fixed package.
+# Apply published Alpine fixes, then drop the bundled npm CLI: its tar/promzard
+# copies are High findings, and npm 12 still depends on tar 7.x.
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS node-base
+RUN apk upgrade --no-cache \
+  && apk add --no-cache openssl ca-certificates libc6-compat
 
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends openssl ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
+FROM node-base AS deps
+WORKDIR /app
 
 COPY package.json package-lock.json ./
 COPY apps/website/package.json ./apps/website/
 COPY apps/booking/package.json ./apps/booking/
-RUN npm ci
+RUN npm ci \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 
-FROM node:24-bookworm-slim AS builder
+FROM node-base AS builder
 WORKDIR /app
-
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends openssl ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json package-lock.json ./
@@ -33,14 +34,14 @@ ENV JWT_ACCESS_SECRET=$JWT_ACCESS_SECRET
 ENV JWT_REFRESH_SECRET=$JWT_REFRESH_SECRET
 
 WORKDIR /app/apps/booking
-RUN npx prisma generate && npm run build
+RUN /app/node_modules/.bin/prisma generate && npm run build \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 
-FROM node:24-bookworm-slim AS runner
+FROM node-base AS runner
 WORKDIR /app
 
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends openssl ca-certificates curl \
-  && rm -rf /var/lib/apt/lists/*
+RUN apk add --no-cache curl
 
 ENV NODE_ENV=production
 ENV PORT=3000
@@ -50,7 +51,9 @@ COPY package.json package-lock.json ./
 COPY apps/website/package.json ./apps/website/
 COPY apps/booking/package.json ./apps/booking/
 # Include devDependencies so `prisma migrate deploy` / seed have the CLI at runtime.
-RUN npm ci --include=dev
+RUN npm ci --include=dev \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 
 COPY --from=builder /app/apps/booking/.next ./apps/booking/.next
 COPY --from=builder /app/apps/booking/public ./apps/booking/public
@@ -67,7 +70,8 @@ COPY --from=builder /app/apps/booking/jsconfig.json ./apps/booking/jsconfig.json
 COPY --from=builder /app/apps/booking/package.json ./apps/booking/package.json
 
 COPY apps/booking/docker-entrypoint.sh /docker-entrypoint.sh
-RUN chmod +x /docker-entrypoint.sh
+RUN chmod +x /docker-entrypoint.sh && chown -R node:node /app
+USER node
 
 WORKDIR /app/apps/booking
 

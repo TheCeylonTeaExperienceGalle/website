@@ -45,7 +45,7 @@ function poolConfig(connectionString) {
   };
 
   if (forceSsl || (!local && !disableSsl)) {
-    config.ssl = { rejectUnauthorized: false };
+    config.ssl = { rejectUnauthorized: true };
   }
 
   return { config, transactionPooler };
